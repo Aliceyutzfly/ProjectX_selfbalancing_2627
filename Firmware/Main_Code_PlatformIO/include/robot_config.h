@@ -15,7 +15,7 @@ constexpr int PIN_ECHO = D7;  // GPIO20; level-shift the HC-SR04 Echo signal to 
 constexpr int MPU_SDA = D4; // GPIO6
 constexpr int MPU_SCL = D5; // GPIO7
 constexpr int MPU_INT = D6; // GPIO21
-constexpr uint8_t BALANCE_IMU_ADDRESS = 0x69;
+constexpr uint8_t BALANCE_IMU_ADDRESS = 0x68;
 
 // Wi-Fi access point
 
@@ -113,8 +113,8 @@ constexpr uint32_t BALANCE_PERIOD_MS = 10;
 constexpr uint32_t BALANCE_IMU_TIMEOUT_MS = 100;
 constexpr uint32_t BALANCE_MAX_LOOP_GAP_MS = 50;
 
-constexpr uint32_t BALANCE_I2C_HZ = 100000;
-constexpr uint16_t BALANCE_I2C_TIMEOUT_MS = 20;
+constexpr uint32_t BALANCE_I2C_HZ = 400000;
+constexpr uint16_t BALANCE_I2C_TIMEOUT_MS = 5;
 
 // Consecutive readings required to enable, and maximum age of a fresh reading.
 constexpr unsigned BALANCE_REQUIRED_SAMPLES = 10;
