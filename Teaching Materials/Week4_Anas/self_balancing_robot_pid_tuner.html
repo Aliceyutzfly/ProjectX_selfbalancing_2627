@@ -1,0 +1,1783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Self-Balancing Robot — Physics & PID Tuning Lab</title>
+  <style>
+    /* =========================================================================
+       DESIGN TOKENS & DARK ENGINEERING LAB THEME
+       ========================================================================= */
+    :root {
+      --bg-app: #0b0f17;
+      --bg-panel: #111827;
+      --bg-card: #161f30;
+      --bg-input: #0d1320;
+      --border-subtle: #243047;
+      --border-strong: #334463;
+      --text-primary: #e2e8f0;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --accent-cyan: #22d3ee;
+      --accent-amber: #f59e0b;
+      --accent-emerald: #10b981;
+      --accent-rose: #f43f5e;
+      --accent-violet: #a78bfa;
+      --accent-sky: #38bdf8;
+
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* =========================================================================
+       LAYOUT STRUCTURE
+       ========================================================================= */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      max-width: 1680px;
+      margin: 0 auto;
+      padding: 12px;
+      gap: 12px;
+    }
+
+    /* Top Header Bar */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 10px 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.2), rgba(16, 185, 129, 0.15));
+      border: 1px solid rgba(34, 211, 238, 0.4);
+      display: grid;
+      place-items: center;
+      color: var(--accent-cyan);
+      font-weight: 700;
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+
+    .brand h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    .telemetry-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      border: 1px solid transparent;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+
+    .status-balanced {
+      color: var(--accent-emerald);
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .status-recovering {
+      color: var(--accent-amber);
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+    .status-saturated {
+      color: var(--accent-rose);
+      background: rgba(244, 63, 94, 0.12);
+      border-color: rgba(244, 63, 94, 0.35);
+    }
+    .status-fallen {
+      color: #ef4444;
+      background: rgba(239, 68, 68, 0.15);
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+
+    .readout-pill {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 4px 9px;
+      font-family: var(--font-mono);
+    }
+
+    .readout-label {
+      font-size: 10px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .readout-val {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      min-width: 58px;
+      text-align: right;
+    }
+
+    /* Main Workspace Grid */
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 370px;
+      gap: 12px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    @media (max-width: 1024px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Left Column: Viewport + Oscilloscope */
+    .visual-column {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(22, 31, 48, 0.65);
+    }
+
+    .panel-title {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sim-canvas-wrap {
+      position: relative;
+      width: 100%;
+      height: 400px;
+      background: #0a0e16;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .sim-canvas-wrap:active {
+      cursor: grabbing;
+    }
+
+    .scope-canvas-wrap {
+      position: relative;
+      width: 100%;
+      height: 230px;
+      background: #080c13;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .canvas-hint {
+      position: absolute;
+      bottom: 10px;
+      left: 12px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      background: rgba(11, 15, 23, 0.78);
+      padding: 4px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(36, 48, 71, 0.7);
+      pointer-events: none;
+    }
+
+    /* Speed & Sim Controls in Viewport Header */
+    .sim-controls-inline {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Right Column: Control Panel */
+    .control-column {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .control-section {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Buttons */
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 0.14s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      user-select: none;
+    }
+
+    .btn:hover {
+      background: #1e2a40;
+      border-color: #4b6189;
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-sm {
+      padding: 4px 8px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+    }
+
+    .btn-active {
+      background: rgba(34, 211, 238, 0.16);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .btn-primary {
+      background: rgba(34, 211, 238, 0.15);
+      border-color: rgba(34, 211, 238, 0.5);
+      color: var(--accent-cyan);
+    }
+    .btn-primary:hover {
+      background: rgba(34, 211, 238, 0.25);
+    }
+
+    .btn-danger {
+      background: rgba(244, 63, 94, 0.14);
+      border-color: rgba(244, 63, 94, 0.45);
+      color: #fda4af;
+    }
+    .btn-danger:hover {
+      background: rgba(244, 63, 94, 0.24);
+    }
+
+    .btn-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .btn-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    /* Preset Pills */
+    .preset-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .preset-btn {
+      font-size: 11px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--accent-cyan);
+      color: var(--text-primary);
+    }
+
+    .preset-btn.active {
+      background: rgba(34, 211, 238, 0.15);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    /* Sliders & Numeric Inputs */
+    .gain-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .gain-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .gain-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .color-chip {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    .num-input {
+      width: 72px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 3px 6px;
+      text-align: right;
+      outline: none;
+    }
+
+    .num-input:focus {
+      border-color: var(--accent-cyan);
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: #1e293b;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      border: 2px solid #0b0f17;
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.5);
+      cursor: pointer;
+    }
+
+    input[type="range"].slider-p::-webkit-slider-thumb { background: var(--accent-sky); }
+    input[type="range"].slider-i::-webkit-slider-thumb { background: var(--accent-emerald); }
+    input[type="range"].slider-d::-webkit-slider-thumb { background: var(--accent-violet); }
+
+    /* Toggle Switch */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+    }
+
+    .toggle-info {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .toggle-title {
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .toggle-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .switch {
+      position: relative;
+      width: 38px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .switch-track {
+      position: absolute;
+      inset: 0;
+      background: #243047;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.18s;
+    }
+
+    .switch-track::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #cbd5e1;
+      transition: transform 0.18s;
+    }
+
+    .switch input:checked + .switch-track {
+      background: var(--accent-cyan);
+    }
+
+    .switch input:checked + .switch-track::after {
+      transform: translateX(18px);
+      background: #0b0f17;
+    }
+
+    /* Accordion for Physics Parameters */
+    details.physics-accordion {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    details.physics-accordion summary {
+      list-style: none;
+      padding: 10px 14px;
+      background: rgba(22, 31, 48, 0.65);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    details.physics-accordion summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.physics-accordion summary::after {
+      content: '+';
+      font-family: var(--font-mono);
+      font-size: 15px;
+      color: var(--accent-cyan);
+    }
+
+    details.physics-accordion[open] summary::after {
+      content: '−';
+    }
+
+    details.physics-accordion[open] summary {
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    /* Oscilloscope Legend */
+    .scope-legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--text-secondary);
+    }
+
+    .legend-swatch {
+      width: 10px;
+      height: 3px;
+      border-radius: 2px;
+    }
+
+    .checkbox-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+    }
+
+    .checkbox-pill input {
+      accent-color: var(--accent-cyan);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- =====================================================================
+         TOP TELEMETRY & STATUS BAR
+         ===================================================================== -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">IP</div>
+        <div>
+          <h1>Self-Balancing Robot PID Lab</h1>
+          <p>Nonlinear Lagrangian Dynamics · RK4 (dt = 2ms)</p>
+        </div>
+      </div>
+
+      <div class="telemetry-strip">
+        <div id="statusBadge" class="status-badge status-balanced">
+          <span class="status-dot"></span>
+          <span id="statusText">BALANCED</span>
+        </div>
+
+        <div class="readout-pill">
+          <span class="readout-label">Angle</span>
+          <span id="rdAngle" class="readout-val" style="color: var(--accent-cyan);">+0.0°</span>
+        </div>
+        <div class="readout-pill">
+          <span class="readout-label">AngVel</span>
+          <span id="rdAngVel" class="readout-val">+0.0°/s</span>
+        </div>
+        <div class="readout-pill">
+          <span class="readout-label">Pos</span>
+          <span id="rdPos" class="readout-val">+0.00m</span>
+        </div>
+        <div class="readout-pill">
+          <span class="readout-label">Motor</span>
+          <span id="rdMotor" class="readout-val" style="color: var(--accent-amber);">0%</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- =====================================================================
+         MAIN WORKSPACE
+         ===================================================================== -->
+    <main class="workspace">
+      <!-- LEFT COLUMN: SIMULATION + OSCILLOSCOPE -->
+      <div class="visual-column">
+        <!-- Simulation Viewport -->
+        <section class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span>Simulation Viewport</span>
+            </div>
+            <div class="sim-controls-inline">
+              <button id="btnSpeed1x" class="btn btn-sm btn-active" title="Real-time 1.0x">1.0x</button>
+              <button id="btnSpeedHalf" class="btn btn-sm" title="Slow motion 0.5x">0.5x</button>
+              <button id="btnPause" class="btn btn-sm" title="Pause / Resume">Pause</button>
+              <button id="btnStep" class="btn btn-sm" title="Advance single 20ms frame">Step</button>
+            </div>
+          </div>
+          <div class="sim-canvas-wrap" id="simWrap">
+            <canvas id="simCanvas"></canvas>
+            <div class="canvas-hint">Click &amp; drag on robot body to push/pull</div>
+          </div>
+        </section>
+
+        <!-- Real-Time Oscilloscope -->
+        <section class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span>Real-Time Oscilloscope</span>
+            </div>
+            <div class="scope-legend">
+              <span class="legend-item"><span class="legend-swatch" style="background: var(--accent-cyan);"></span>Tilt (°)</span>
+              <span class="legend-item"><span class="legend-swatch" style="background: #64748b;"></span>Setpoint</span>
+              <span class="legend-item"><span class="legend-swatch" style="background: var(--accent-amber);"></span>Motor (%)</span>
+              <label class="checkbox-pill">
+                <input type="checkbox" id="chkShowPID" checked />
+                <span>P/I/D Traces</span>
+              </label>
+            </div>
+          </div>
+          <div class="scope-canvas-wrap" id="scopeWrap">
+            <canvas id="scopeCanvas"></canvas>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN: PID TUNING, DISTURBANCES, PHYSICS -->
+      <aside class="control-column">
+        <!-- Presets & Disturbances -->
+        <section class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Tuning Presets</span>
+          </div>
+          <div class="control-section">
+            <div class="preset-grid" id="presetGrid">
+              <button class="preset-btn active" data-preset="optimal">Critically Damped</button>
+              <button class="preset-btn" data-preset="underdamped">Underdamped</button>
+              <button class="preset-btn" data-preset="ponly">P-Only (Unstable)</button>
+              <button class="preset-btn" data-preset="sluggish">Sluggish / Low Gain</button>
+              <button class="preset-btn" data-preset="off">Motors Off</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Balance PID Controller -->
+        <section class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Balance PID Controller</span>
+          </div>
+          <div class="control-section">
+            <!-- Kp -->
+            <div class="gain-row">
+              <div class="gain-header">
+                <label class="gain-label" for="slKp">
+                  <span class="color-chip" style="background: var(--accent-sky);"></span>
+                  Proportional (Kp)
+                </label>
+                <input type="number" id="numKp" class="num-input" min="0" max="500" step="1" value="180" />
+              </div>
+              <input type="range" id="slKp" class="slider-p" min="0" max="500" step="1" value="180" />
+            </div>
+
+            <!-- Ki -->
+            <div class="gain-row">
+              <div class="gain-header">
+                <label class="gain-label" for="slKi">
+                  <span class="color-chip" style="background: var(--accent-emerald);"></span>
+                  Integral (Ki)
+                </label>
+                <input type="number" id="numKi" class="num-input" min="0" max="300" step="1" value="40" />
+              </div>
+              <input type="range" id="slKi" class="slider-i" min="0" max="300" step="1" value="40" />
+            </div>
+
+            <!-- Kd -->
+            <div class="gain-row">
+              <div class="gain-header">
+                <label class="gain-label" for="slKd">
+                  <span class="color-chip" style="background: var(--accent-violet);"></span>
+                  Derivative (Kd)
+                </label>
+                <input type="number" id="numKd" class="num-input" min="0" max="120" step="0.5" value="32" />
+              </div>
+              <input type="range" id="slKd" class="slider-d" min="0" max="120" step="0.5" value="32" />
+            </div>
+
+            <!-- Outer-Loop Position Hold -->
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <span class="toggle-title">Outer-Loop Position Hold</span>
+                <span class="toggle-sub">Gently tilts setpoint to return to x = 0m</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="chkPosHold" checked />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- Interactive Disturbances & Reset -->
+        <section class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Disturbances &amp; Reset</span>
+          </div>
+          <div class="control-section">
+            <div class="btn-grid-2">
+              <button id="btnNudgeLeft" class="btn">← Nudge Left</button>
+              <button id="btnNudgeRight" class="btn">Nudge Right →</button>
+            </div>
+            <div class="btn-grid-2">
+              <button id="btnHeavyPush" class="btn btn-danger">Heavy Push</button>
+              <button id="btnTilt15" class="btn">Start at 15° Tilt</button>
+            </div>
+            <button id="btnReset" class="btn btn-primary" style="width: 100%;">Reset Upright (x = 0, θ = 0°)</button>
+          </div>
+        </section>
+
+        <!-- Physical Parameters Accordion -->
+        <details class="physics-accordion">
+          <summary>Physics Parameters</summary>
+          <div class="control-section">
+            <!-- Body Mass -->
+            <div class="gain-row">
+              <div class="gain-header">
+                <label class="gain-label" for="slMass">Body Mass (M_b)</label>
+                <span id="valMass" style="font-family: var(--font-mono); font-size: 12px;">1.80 kg</span>
+              </div>
+              <input type="range" id="slMass" min="0.5" max="5.0" step="0.1" value="1.8" />
+            </div>
+
+            <!-- CoM Height -->
+            <div class="gain-row">
+              <div class="gain-header">
+                <label class="gain-label" for="slLength">CoM Height (L)</label>
+                <span id="valLength" style="font-family: var(--font-mono); font-size: 12px;">0.35 m</span>
+              </div>
+              <input type="range" id="slLength" min="0.15" max="0.80" step="0.01" value="0.35" />
+            </div>
+
+            <!-- Motor Force Limit -->
+            <div class="gain-row">
+              <div class="gain-header">
+                <label class="gain-label" for="slFmax">Motor Force Limit</label>
+                <span id="valFmax" style="font-family: var(--font-mono); font-size: 12px;">45 N</span>
+              </div>
+              <input type="range" id="slFmax" min="10" max="100" step="1" value="45" />
+            </div>
+          </div>
+        </details>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =======================================================================
+         1. PHYSICAL PARAMETERS & SIMULATION STATE
+         ======================================================================= */
+      const PHYSICS_DT = 0.002; // Fixed 2ms RK4 timestep (500 Hz)
+      const FALL_ANGLE_RAD = (82 * Math.PI) / 180; // Floor collision at ±82°
+      const WHEEL_RADIUS = 0.08; // 8 cm wheel radius
+      const GRAVITY = 9.81; // m/s^2
+
+      const params = {
+        M_w: 0.8,   // Wheel + axle assembly mass (kg)
+        M_b: 1.8,   // Robot chassis mass (kg)
+        L: 0.35,    // Axle-to-CoM distance (m)
+        b_x: 0.15,  // Linear viscous friction (N*s/m)
+        b_th: 0.02, // Rotational viscous damping (N*m*s/rad)
+        F_max: 45,  // Motor horizontal force saturation (N)
+      };
+
+      // State vector: x (m), dx (m/s), theta (rad, 0=upright, +right), dtheta (rad/s)
+      const state = {
+        x: 0,
+        dx: 0,
+        theta: 0.04, // Start with a slight ~2.3° tilt so user immediately sees balancing
+        dtheta: 0,
+        fallen: false,
+        simTime: 0,
+      };
+
+      // Controller parameters & internal state
+      const ctrl = {
+        Kp: 180,
+        Ki: 40,
+        Kd: 32,
+        posHold: true,
+        Kx: 0.06,     // Outer loop position gain (rad/m)
+        Kv: 0.09,     // Outer loop velocity gain (rad/(m/s))
+        maxRefRad: (10 * Math.PI) / 180, // Max setpoint tilt for position hold
+        integral: 0,
+        integralMax: 1.5, // Anti-windup clamp (rad*s)
+        thetaRef: 0,
+        pTerm: 0,
+        iTerm: 0,
+        dTerm: 0,
+        motorForce: 0,
+        saturated: false,
+      };
+
+      // External disturbance state (from drag or impulse buttons)
+      const disturbance = {
+        dragging: false,
+        pointerWorldX: 0,
+        pointerWorldY: 0,
+        extForce: 0,        // Continuous horizontal force at CoM (N)
+        impulseForce: 0,    // Short-duration impulse force (N)
+        impulseTimer: 0,    // Remaining impulse time (s)
+      };
+
+      // Simulation playback controls
+      let simSpeed = 1.0;
+      let isPaused = false;
+      let camX = 0; // Smoothly tracking camera X (meters)
+
+      // Presets
+      const PRESETS = {
+        optimal:     { Kp: 180, Ki: 40,  Kd: 32, posHold: true },
+        underdamped: { Kp: 280, Ki: 120, Kd: 14, posHold: true },
+        ponly:       { Kp: 140, Ki: 0,   Kd: 0,  posHold: false },
+        sluggish:    { Kp: 65,  Ki: 10,  Kd: 12, posHold: true },
+        off:         { Kp: 0,   Ki: 0,   Kd: 0,  posHold: false },
+      };
+
+      /* =======================================================================
+         2. TELEMETRY RING BUFFER FOR OSCILLOSCOPE
+         ======================================================================= */
+      const SCOPE_HISTORY = 320; // ~5.3 seconds at 60Hz sampling
+      const scopeData = {
+        angleDeg: new Float32Array(SCOPE_HISTORY),
+        refDeg: new Float32Array(SCOPE_HISTORY),
+        motorPct: new Float32Array(SCOPE_HISTORY),
+        pPct: new Float32Array(SCOPE_HISTORY),
+        iPct: new Float32Array(SCOPE_HISTORY),
+        dPct: new Float32Array(SCOPE_HISTORY),
+        head: 0,
+        count: 0,
+      };
+
+      function pushScopeSample() {
+        const idx = scopeData.head;
+        scopeData.angleDeg[idx] = (state.theta * 180) / Math.PI;
+        scopeData.refDeg[idx] = (ctrl.thetaRef * 180) / Math.PI;
+        scopeData.motorPct[idx] = (ctrl.motorForce / params.F_max) * 100;
+        scopeData.pPct[idx] = (ctrl.pTerm / params.F_max) * 100;
+        scopeData.iPct[idx] = (ctrl.iTerm / params.F_max) * 100;
+        scopeData.dPct[idx] = (ctrl.dTerm / params.F_max) * 100;
+
+        scopeData.head = (idx + 1) % SCOPE_HISTORY;
+        if (scopeData.count < SCOPE_HISTORY) scopeData.count++;
+      }
+
+      function clearScope() {
+        scopeData.head = 0;
+        scopeData.count = 0;
+      }
+
+      /* =======================================================================
+         3. EXACT NONLINEAR LAGRANGIAN DYNAMICS & RK4 INTEGRATOR
+         ======================================================================= */
+      function computeDerivatives(s, F_m, F_ext) {
+        const { M_w, M_b, L, b_x, b_th } = params;
+        const I_b = (1 / 3) * M_b * L * L; // Moment of inertia of chassis about CoM
+
+        const sinT = Math.sin(s.theta);
+        const cosT = Math.cos(s.theta);
+
+        // Coupled mass matrix entries:
+        // [ A11  A12 ] [ ddx  ] = [ R1 ]
+        // [ A21  A22 ] [ ddth ]   [ R2 ]
+        const A11 = M_w + M_b;
+        const A12 = M_b * L * cosT;
+        const A21 = A12;
+        const A22 = I_b + M_b * L * L;
+
+        const R1 = F_m + F_ext - b_x * s.dx + M_b * L * sinT * s.dtheta * s.dtheta;
+        const R2 = M_b * GRAVITY * L * sinT + F_ext * L * cosT - b_th * s.dtheta;
+
+        const det = A11 * A22 - A12 * A21;
+        const ddx = (R1 * A22 - R2 * A12) / det;
+        const ddtheta = (A11 * R2 - A21 * R1) / det;
+
+        return {
+          dx: s.dx,
+          ddx,
+          dtheta: s.dtheta,
+          ddtheta,
+        };
+      }
+
+      function stepPhysics(dt) {
+        // 1. Compute external disturbance force
+        let F_ext = 0;
+        if (disturbance.impulseTimer > 0) {
+          F_ext += disturbance.impulseForce;
+          disturbance.impulseTimer = Math.max(0, disturbance.impulseTimer - dt);
+        }
+        if (disturbance.dragging) {
+          // Virtual spring between CoM and pointer X
+          const comX = state.x + params.L * Math.sin(state.theta);
+          const diffX = disturbance.pointerWorldX - comX;
+          F_ext += Math.max(-65, Math.min(65, diffX * 90));
+        }
+        disturbance.extForce = F_ext;
+
+        // 2. If fallen, simulate resting on ground with floor friction
+        if (state.fallen) {
+          ctrl.motorForce = 0;
+          ctrl.pTerm = 0;
+          ctrl.iTerm = 0;
+          ctrl.dTerm = 0;
+          ctrl.saturated = false;
+
+          // Damp out residual sliding
+          const floorFriction = -12.0 * state.dx;
+          const ax = (F_ext + floorFriction) / (params.M_w + params.M_b);
+          state.dx += ax * dt;
+          if (Math.abs(state.dx) < 0.002 && Math.abs(F_ext) < 0.1) state.dx = 0;
+          state.x += state.dx * dt;
+          state.dtheta = 0;
+          state.simTime += dt;
+          return;
+        }
+
+        // 3. Outer-loop Position Hold -> computes target tilt angle thetaRef
+        if (ctrl.posHold && (ctrl.Kp > 0 || ctrl.Kd > 0)) {
+          // Positive x means robot is to the right -> lean slightly left (negative thetaRef)
+          const rawRef = -ctrl.Kx * state.x - ctrl.Kv * state.dx;
+          ctrl.thetaRef = Math.max(-ctrl.maxRefRad, Math.min(ctrl.maxRefRad, rawRef));
+        } else {
+          ctrl.thetaRef = 0;
+        }
+
+        // 4. Inner-loop Balance PID Controller
+        const err = state.theta - ctrl.thetaRef;
+        // Anti-windup integral update
+        ctrl.integral += err * dt;
+        ctrl.integral = Math.max(-ctrl.integralMax, Math.min(ctrl.integralMax, ctrl.integral));
+
+        ctrl.pTerm = ctrl.Kp * err;
+        ctrl.iTerm = ctrl.Ki * ctrl.integral;
+        ctrl.dTerm = ctrl.Kd * state.dtheta; // Derivative on measurement avoids setpoint kick
+
+        const rawForce = ctrl.pTerm + ctrl.iTerm + ctrl.dTerm;
+        if (Math.abs(rawForce) > params.F_max) {
+          ctrl.motorForce = Math.sign(rawForce) * params.F_max;
+          ctrl.saturated = true;
+        } else {
+          ctrl.motorForce = rawForce;
+          ctrl.saturated = false;
+        }
+
+        // 5. 4th-Order Runge-Kutta (RK4) Integration
+        const s0 = state;
+        const k1 = computeDerivatives(s0, ctrl.motorForce, F_ext);
+
+        const s1 = {
+          x: s0.x + 0.5 * dt * k1.dx,
+          dx: s0.dx + 0.5 * dt * k1.ddx,
+          theta: s0.theta + 0.5 * dt * k1.dtheta,
+          dtheta: s0.dtheta + 0.5 * dt * k1.ddtheta,
+        };
+        const k2 = computeDerivatives(s1, ctrl.motorForce, F_ext);
+
+        const s2 = {
+          x: s0.x + 0.5 * dt * k2.dx,
+          dx: s0.dx + 0.5 * dt * k2.ddx,
+          theta: s0.theta + 0.5 * dt * k2.dtheta,
+          dtheta: s0.dtheta + 0.5 * dt * k2.ddtheta,
+        };
+        const k3 = computeDerivatives(s2, ctrl.motorForce, F_ext);
+
+        const s3 = {
+          x: s0.x + dt * k3.dx,
+          dx: s0.dx + dt * k3.ddx,
+          theta: s0.theta + dt * k3.dtheta,
+          dtheta: s0.dtheta + dt * k3.ddtheta,
+        };
+        const k4 = computeDerivatives(s3, ctrl.motorForce, F_ext);
+
+        state.x += (dt / 6) * (k1.dx + 2 * k2.dx + 2 * k3.dx + k4.dx);
+        state.dx += (dt / 6) * (k1.ddx + 2 * k2.ddx + 2 * k3.ddx + k4.ddx);
+        state.theta += (dt / 6) * (k1.dtheta + 2 * k2.dtheta + 2 * k3.dtheta + k4.dtheta);
+        state.dtheta += (dt / 6) * (k1.ddtheta + 2 * k2.ddtheta + 2 * k3.ddtheta + k4.ddtheta);
+        state.simTime += dt;
+
+        // 6. Ground Collision Detection
+        if (Math.abs(state.theta) >= FALL_ANGLE_RAD) {
+          state.theta = Math.sign(state.theta) * FALL_ANGLE_RAD;
+          state.dtheta = 0;
+          state.fallen = true;
+        }
+      }
+
+      /* =======================================================================
+         4. CANVAS SETUP & COORDINATE HELPERS
+         ======================================================================= */
+      const simCanvas = document.getElementById('simCanvas');
+      const simCtx = simCanvas.getContext('2d');
+      const scopeCanvas = document.getElementById('scopeCanvas');
+      const scopeCtx = scopeCanvas.getContext('2d');
+
+      const PX_PER_METER = 260; // Visual scale
+
+      function resizeCanvases() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        const simRect = simCanvas.parentElement.getBoundingClientRect();
+        simCanvas.width = Math.max(1, Math.floor(simRect.width * dpr));
+        simCanvas.height = Math.max(1, Math.floor(simRect.height * dpr));
+        simCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const scopeRect = scopeCanvas.parentElement.getBoundingClientRect();
+        scopeCanvas.width = Math.max(1, Math.floor(scopeRect.width * dpr));
+        scopeCanvas.height = Math.max(1, Math.floor(scopeRect.height * dpr));
+        scopeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      window.addEventListener('resize', resizeCanvases);
+      resizeCanvases();
+
+      function worldToScreen(wx, wy, width, height) {
+        const groundY = height * 0.78;
+        const sx = width * 0.5 + (wx - camX) * PX_PER_METER;
+        const sy = groundY - wy * PX_PER_METER;
+        return { x: sx, y: sy };
+      }
+
+      function screenToWorld(sx, sy, width, height) {
+        const groundY = height * 0.78;
+        const wx = camX + (sx - width * 0.5) / PX_PER_METER;
+        const wy = (groundY - sy) / PX_PER_METER;
+        return { x: wx, y: wy };
+      }
+
+      /* =======================================================================
+         5. RENDERING — SIMULATION VIEWPORT
+         ======================================================================= */
+      function drawArrow(ctx, x1, y1, x2, y2, color, label) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        if (len < 6) return;
+
+        const angle = Math.atan2(dy, dx);
+        const headLen = Math.min(11, len * 0.35);
+
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+        ctx.closePath();
+        ctx.fill();
+
+        if (label) {
+          ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.textAlign = dx >= 0 ? 'left' : 'right';
+          ctx.fillText(label, x2 + (dx >= 0 ? 5 : -5), y2 - 5);
+        }
+        ctx.restore();
+      }
+
+      function renderSimulation() {
+        const w = simCanvas.parentElement.clientWidth;
+        const h = simCanvas.parentElement.clientHeight;
+        const groundY = h * 0.78;
+
+        // Smooth camera tracking
+        camX += (state.x - camX) * 0.1;
+
+        // Clear background
+        simCtx.fillStyle = '#0a0e16';
+        simCtx.fillRect(0, 0, w, h);
+
+        // Background engineering grid (0.25m minor, 1.0m major)
+        const minorStep = 0.25;
+        const leftWorld = camX - (w * 0.5) / PX_PER_METER - 0.5;
+        const rightWorld = camX + (w * 0.5) / PX_PER_METER + 0.5;
+        const startGridX = Math.floor(leftWorld / minorStep) * minorStep;
+
+        simCtx.lineWidth = 1;
+        for (let gx = startGridX; gx <= rightWorld; gx += minorStep) {
+          const sx = w * 0.5 + (gx - camX) * PX_PER_METER;
+          const isMajor = Math.abs(gx - Math.round(gx)) < 0.001;
+          simCtx.strokeStyle = isMajor ? 'rgba(51, 68, 99, 0.42)' : 'rgba(30, 41, 59, 0.35)';
+          simCtx.beginPath();
+          simCtx.moveTo(sx, 0);
+          simCtx.lineTo(sx, groundY);
+          simCtx.stroke();
+        }
+
+        // Horizontal grid lines
+        for (let gy = 0.25; gy <= 1.25; gy += 0.25) {
+          const sy = groundY - gy * PX_PER_METER;
+          if (sy < 0) break;
+          simCtx.strokeStyle = 'rgba(30, 41, 59, 0.35)';
+          simCtx.beginPath();
+          simCtx.moveTo(0, sy);
+          simCtx.lineTo(w, sy);
+          simCtx.stroke();
+        }
+
+        // Origin (x = 0) target marker when Position Hold is active
+        const originScreen = worldToScreen(0, 0, w, h);
+        if (originScreen.x > -20 && originScreen.x < w + 20) {
+          simCtx.save();
+          simCtx.strokeStyle = ctrl.posHold ? 'rgba(16, 185, 129, 0.45)' : 'rgba(100, 116, 139, 0.3)';
+          simCtx.setLineDash([4, 4]);
+          simCtx.lineWidth = 1.5;
+          simCtx.beginPath();
+          simCtx.moveTo(originScreen.x, groundY - 220);
+          simCtx.lineTo(originScreen.x, groundY);
+          simCtx.stroke();
+          simCtx.restore();
+        }
+
+        // Ground Track
+        simCtx.fillStyle = '#0f1624';
+        simCtx.fillRect(0, groundY, w, h - groundY);
+
+        simCtx.strokeStyle = '#334463';
+        simCtx.lineWidth = 2;
+        simCtx.beginPath();
+        simCtx.moveTo(0, groundY);
+        simCtx.lineTo(w, groundY);
+        simCtx.stroke();
+
+        // Meter markings on ground
+        simCtx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        simCtx.textAlign = 'center';
+        const startMeter = Math.floor(leftWorld);
+        const endMeter = Math.ceil(rightWorld);
+        for (let m = startMeter; m <= endMeter; m++) {
+          const sx = w * 0.5 + (m - camX) * PX_PER_METER;
+          simCtx.strokeStyle = m === 0 ? '#10b981' : '#475569';
+          simCtx.lineWidth = m === 0 ? 2 : 1.5;
+          simCtx.beginPath();
+          simCtx.moveTo(sx, groundY);
+          simCtx.lineTo(sx, groundY + 10);
+          simCtx.stroke();
+
+          simCtx.fillStyle = m === 0 ? '#10b981' : '#64748b';
+          simCtx.fillText(`${m === 0 ? '0m' : (m > 0 ? '+' + m + 'm' : m + 'm')}`, sx, groundY + 24);
+        }
+
+        // Robot Axle & CoM positions in screen space
+        const axle = worldToScreen(state.x, WHEEL_RADIUS, w, h);
+        const wheelRpx = WHEEL_RADIUS * PX_PER_METER;
+        const bodyLenPx = params.L * 1.55 * PX_PER_METER;
+        const comLenPx = params.L * PX_PER_METER;
+
+        // Vertical reference line & Tilt Angle Arc
+        simCtx.save();
+        simCtx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        simCtx.setLineDash([3, 4]);
+        simCtx.lineWidth = 1.2;
+        simCtx.beginPath();
+        simCtx.moveTo(axle.x, axle.y);
+        simCtx.lineTo(axle.x, axle.y - bodyLenPx - 28);
+        simCtx.stroke();
+        simCtx.restore();
+
+        // Tilt angle arc
+        const arcR = Math.min(72, comLenPx * 0.72);
+        const startAng = -Math.PI / 2;
+        const endAng = -Math.PI / 2 + state.theta;
+        simCtx.save();
+        simCtx.beginPath();
+        simCtx.arc(axle.x, axle.y, arcR, startAng, endAng, state.theta < 0);
+        simCtx.strokeStyle = state.fallen ? '#ef4444' : '#22d3ee';
+        simCtx.lineWidth = 2;
+        simCtx.stroke();
+
+        // Live degree readout near arc
+        const degText = `${((state.theta * 180) / Math.PI).toFixed(1)}°`;
+        const midAng = -Math.PI / 2 + state.theta * 0.5;
+        const tx = axle.x + (arcR + 18) * Math.cos(midAng);
+        const ty = axle.y + (arcR + 18) * Math.sin(midAng);
+        simCtx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        simCtx.fillStyle = state.fallen ? '#ef4444' : '#22d3ee';
+        simCtx.textAlign = 'center';
+        simCtx.fillText(degText, tx, ty);
+        simCtx.restore();
+
+        // Draw Robot Chassis (rotated by state.theta around axle)
+        simCtx.save();
+        simCtx.translate(axle.x, axle.y);
+        simCtx.rotate(state.theta);
+
+        const chassisW = 30;
+        const chassisTop = -bodyLenPx;
+
+        // Main aluminum/dark-slate frame
+        simCtx.fillStyle = '#1e293b';
+        simCtx.strokeStyle = '#475569';
+        simCtx.lineWidth = 2;
+        simCtx.beginPath();
+        simCtx.roundRect(-chassisW / 2, chassisTop, chassisW, bodyLenPx, 6);
+        simCtx.fill();
+        simCtx.stroke();
+
+        // Battery pack (lower-mid chassis)
+        simCtx.fillStyle = '#0f172a';
+        simCtx.strokeStyle = '#334155';
+        simCtx.lineWidth = 1.2;
+        simCtx.beginPath();
+        simCtx.roundRect(-chassisW / 2 + 4, -comLenPx * 0.85, chassisW - 8, comLenPx * 0.55, 3);
+        simCtx.fill();
+        simCtx.stroke();
+
+        // Microcontroller / IMU PCB near top
+        simCtx.fillStyle = '#064e3b';
+        simCtx.strokeStyle = '#10b981';
+        simCtx.lineWidth = 1;
+        simCtx.fillRect(-chassisW / 2 + 5, chassisTop + 14, chassisW - 10, 14);
+        simCtx.strokeRect(-chassisW / 2 + 5, chassisTop + 14, chassisW - 10, 14);
+
+        // Status LED on top cap
+        const ledColor = state.fallen
+          ? '#ef4444'
+          : ctrl.saturated
+          ? '#f43f5e'
+          : Math.abs(state.theta) < 0.05
+          ? '#10b981'
+          : '#f59e0b';
+        simCtx.fillStyle = ledColor;
+        simCtx.shadowColor = ledColor;
+        simCtx.shadowBlur = 10;
+        simCtx.beginPath();
+        simCtx.arc(0, chassisTop + 6, 3.5, 0, Math.PI * 2);
+        simCtx.fill();
+        simCtx.shadowBlur = 0;
+
+        // Center of Mass (CoM) Crosshair at -comLenPx
+        simCtx.strokeStyle = '#f59e0b';
+        simCtx.fillStyle = '#f59e0b';
+        simCtx.lineWidth = 1.6;
+        simCtx.beginPath();
+        simCtx.arc(0, -comLenPx, 6, 0, Math.PI * 2);
+        simCtx.stroke();
+        simCtx.beginPath();
+        simCtx.moveTo(-9, -comLenPx);
+        simCtx.lineTo(9, -comLenPx);
+        simCtx.moveTo(0, -comLenPx - 9);
+        simCtx.lineTo(0, -comLenPx + 9);
+        simCtx.stroke();
+
+        simCtx.restore();
+
+        // Draw Rotating Wheel (actual angular displacement = x / WHEEL_RADIUS)
+        const wheelAngle = state.x / WHEEL_RADIUS;
+        simCtx.save();
+        simCtx.translate(axle.x, axle.y);
+        simCtx.rotate(wheelAngle);
+
+        // Outer rubber tire
+        simCtx.fillStyle = '#0f172a';
+        simCtx.strokeStyle = '#64748b';
+        simCtx.lineWidth = 4;
+        simCtx.beginPath();
+        simCtx.arc(0, 0, wheelRpx, 0, Math.PI * 2);
+        simCtx.fill();
+        simCtx.stroke();
+
+        // Inner rim
+        simCtx.strokeStyle = '#334155';
+        simCtx.lineWidth = 1.5;
+        simCtx.beginPath();
+        simCtx.arc(0, 0, wheelRpx * 0.68, 0, Math.PI * 2);
+        simCtx.stroke();
+
+        // 6 Spokes
+        simCtx.strokeStyle = '#94a3b8';
+        simCtx.lineWidth = 1.6;
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 3;
+          simCtx.beginPath();
+          simCtx.moveTo(0, 0);
+          simCtx.lineTo(Math.cos(a) * wheelRpx * 0.72, Math.sin(a) * wheelRpx * 0.72);
+          simCtx.stroke();
+        }
+
+        // Hub cap
+        simCtx.fillStyle = '#22d3ee';
+        simCtx.beginPath();
+        simCtx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        simCtx.fill();
+        simCtx.restore();
+
+        // Vector Arrows: Motor Force (at axle) & External Push (at CoM)
+        if (Math.abs(ctrl.motorForce) > 0.5) {
+          const forceScale = 2.0; // px per Newton
+          const fLen = Math.max(-110, Math.min(110, ctrl.motorForce * forceScale));
+          drawArrow(
+            simCtx,
+            axle.x,
+            axle.y + wheelRpx + 14,
+            axle.x + fLen,
+            axle.y + wheelRpx + 14,
+            ctrl.saturated ? '#f43f5e' : '#22d3ee',
+            `Fm ${ctrl.motorForce.toFixed(1)}N`
+          );
+        }
+
+        const comScreen = worldToScreen(
+          state.x + params.L * Math.sin(state.theta),
+          WHEEL_RADIUS + params.L * Math.cos(state.theta),
+          w,
+          h
+        );
+
+        if (Math.abs(disturbance.extForce) > 0.5) {
+          const extLen = Math.max(-110, Math.min(110, disturbance.extForce * 2.0));
+          drawArrow(
+            simCtx,
+            comScreen.x,
+            comScreen.y,
+            comScreen.x + extLen,
+            comScreen.y,
+            '#f43f5e',
+            `Fext ${disturbance.extForce.toFixed(1)}N`
+          );
+        }
+
+        // If user is dragging, draw spring tether from CoM to cursor
+        if (disturbance.dragging) {
+          const ptrScreen = worldToScreen(disturbance.pointerWorldX, disturbance.pointerWorldY, w, h);
+          simCtx.save();
+          simCtx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
+          simCtx.setLineDash([4, 3]);
+          simCtx.lineWidth = 1.8;
+          simCtx.beginPath();
+          simCtx.moveTo(comScreen.x, comScreen.y);
+          simCtx.lineTo(ptrScreen.x, ptrScreen.y);
+          simCtx.stroke();
+          simCtx.fillStyle = '#f43f5e';
+          simCtx.beginPath();
+          simCtx.arc(ptrScreen.x, ptrScreen.y, 4, 0, Math.PI * 2);
+          simCtx.fill();
+          simCtx.restore();
+        }
+      }
+
+      /* =======================================================================
+         6. RENDERING — REAL-TIME OSCILLOSCOPE
+         ======================================================================= */
+      const chkShowPID = document.getElementById('chkShowPID');
+
+      function drawTrace(ctx, arr, count, head, x0, yMid, width, halfH, maxVal, color, lineWidth = 1.8, dashed = false) {
+        if (count < 2) return;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        if (dashed) ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        const startIdx = (head - count + SCOPE_HISTORY) % SCOPE_HISTORY;
+        for (let i = 0; i < count; i++) {
+          const idx = (startIdx + i) % SCOPE_HISTORY;
+          const v = Math.max(-maxVal, Math.min(maxVal, arr[idx]));
+          const px = x0 + (i / (SCOPE_HISTORY - 1)) * width;
+          const py = yMid - (v / maxVal) * halfH;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function renderScope() {
+        const w = scopeCanvas.parentElement.clientWidth;
+        const h = scopeCanvas.parentElement.clientHeight;
+
+        scopeCtx.fillStyle = '#080c13';
+        scopeCtx.fillRect(0, 0, w, h);
+
+        const padL = 44;
+        const padR = 12;
+        const plotW = w - padL - padR;
+
+        // Split into 2 horizontal panes: Top = Tilt Angle (±30°), Bottom = Motor Effort (±110%)
+        const paneGap = 12;
+        const paneH = (h - paneGap - 16) / 2;
+        const topY0 = 8;
+        const topMid = topY0 + paneH / 2;
+        const botY0 = topY0 + paneH + paneGap;
+        const botMid = botY0 + paneH / 2;
+
+        // Helper for pane grid
+        function drawPaneFrame(y0, mid, ph, labelTop, labelZero, labelBot) {
+          scopeCtx.strokeStyle = 'rgba(36, 48, 71, 0.55)';
+          scopeCtx.lineWidth = 1;
+          scopeCtx.strokeRect(padL, y0, plotW, ph);
+
+          // Zero line
+          scopeCtx.strokeStyle = 'rgba(71, 85, 105, 0.6)';
+          scopeCtx.beginPath();
+          scopeCtx.moveTo(padL, mid);
+          scopeCtx.lineTo(padL + plotW, mid);
+          scopeCtx.stroke();
+
+          // Vertical time gridlines
+          scopeCtx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+          for (let i = 1; i < 6; i++) {
+            const gx = padL + (plotW * i) / 6;
+            scopeCtx.beginPath();
+            scopeCtx.moveTo(gx, y0);
+            scopeCtx.lineTo(gx, y0 + ph);
+            scopeCtx.stroke();
+          }
+
+          scopeCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          scopeCtx.fillStyle = '#64748b';
+          scopeCtx.textAlign = 'right';
+          scopeCtx.fillText(labelTop, padL - 6, y0 + 9);
+          scopeCtx.fillText(labelZero, padL - 6, mid + 3);
+          scopeCtx.fillText(labelBot, padL - 6, y0 + ph - 2);
+        }
+
+        drawPaneFrame(topY0, topMid, paneH, '+30°', '0°', '-30°');
+        drawPaneFrame(botY0, botMid, paneH, '+100%', '0%', '-100%');
+
+        // Saturation limit lines (±100%) on bottom pane
+        const satOffset = (100 / 115) * (paneH / 2);
+        scopeCtx.save();
+        scopeCtx.strokeStyle = 'rgba(244, 63, 94, 0.4)';
+        scopeCtx.setLineDash([3, 3]);
+        scopeCtx.beginPath();
+        scopeCtx.moveTo(padL, botMid - satOffset);
+        scopeCtx.lineTo(padL + plotW, botMid - satOffset);
+        scopeCtx.moveTo(padL, botMid + satOffset);
+        scopeCtx.lineTo(padL + plotW, botMid + satOffset);
+        scopeCtx.stroke();
+        scopeCtx.restore();
+
+        // Top Pane Traces: Setpoint + Tilt Angle
+        drawTrace(scopeCtx, scopeData.refDeg, scopeData.count, scopeData.head, padL, topMid, plotW, paneH / 2, 30, '#64748b', 1.2, true);
+        drawTrace(scopeCtx, scopeData.angleDeg, scopeData.count, scopeData.head, padL, topMid, plotW, paneH / 2, 30, '#22d3ee', 2.0, false);
+
+        // Bottom Pane Traces: Optional P/I/D breakdown + Total Motor Effort
+        if (chkShowPID.checked) {
+          drawTrace(scopeCtx, scopeData.pPct, scopeData.count, scopeData.head, padL, botMid, plotW, paneH / 2, 115, 'rgba(56, 189, 248, 0.55)', 1.2);
+          drawTrace(scopeCtx, scopeData.iPct, scopeData.count, scopeData.head, padL, botMid, plotW, paneH / 2, 115, 'rgba(16, 185, 129, 0.55)', 1.2);
+          drawTrace(scopeCtx, scopeData.dPct, scopeData.count, scopeData.head, padL, botMid, plotW, paneH / 2, 115, 'rgba(167, 139, 250, 0.55)', 1.2);
+        }
+        drawTrace(scopeCtx, scopeData.motorPct, scopeData.count, scopeData.head, padL, botMid, plotW, paneH / 2, 115, '#f59e0b', 2.0);
+      }
+
+      /* =======================================================================
+         7. TELEMETRY UI UPDATE
+         ======================================================================= */
+      const statusBadge = document.getElementById('statusBadge');
+      const statusText = document.getElementById('statusText');
+      const rdAngle = document.getElementById('rdAngle');
+      const rdAngVel = document.getElementById('rdAngVel');
+      const rdPos = document.getElementById('rdPos');
+      const rdMotor = document.getElementById('rdMotor');
+
+      function updateTelemetryUI() {
+        const angDeg = (state.theta * 180) / Math.PI;
+        const angVelDeg = (state.dtheta * 180) / Math.PI;
+        const motorPct = (ctrl.motorForce / params.F_max) * 100;
+
+        rdAngle.textContent = `${angDeg >= 0 ? '+' : ''}${angDeg.toFixed(1)}°`;
+        rdAngVel.textContent = `${angVelDeg >= 0 ? '+' : ''}${angVelDeg.toFixed(0)}°/s`;
+        rdPos.textContent = `${state.x >= 0 ? '+' : ''}${state.x.toFixed(2)}m`;
+        rdMotor.textContent = `${motorPct >= 0 ? '+' : ''}${motorPct.toFixed(0)}%`;
+
+        statusBadge.className = 'status-badge ';
+        if (state.fallen) {
+          statusBadge.className += 'status-fallen';
+          statusText.textContent = 'FALLEN';
+        } else if (ctrl.saturated) {
+          statusBadge.className += 'status-saturated';
+          statusText.textContent = 'SATURATED';
+        } else if (Math.abs(angDeg) > 3.5 || Math.abs(angVelDeg) > 25) {
+          statusBadge.className += 'status-recovering';
+          statusText.textContent = 'RECOVERING';
+        } else {
+          statusBadge.className += 'status-balanced';
+          statusText.textContent = 'BALANCED';
+        }
+      }
+
+      /* =======================================================================
+         8. INTERACTIVE CONTROLS & POINTER DISTURBANCE
+         ======================================================================= */
+      function resetRobot(initialDeg = 0) {
+        state.x = 0;
+        state.dx = 0;
+        state.theta = (initialDeg * Math.PI) / 180;
+        state.dtheta = 0;
+        state.fallen = false;
+        ctrl.integral = 0;
+        ctrl.thetaRef = 0;
+        ctrl.motorForce = 0;
+        disturbance.impulseTimer = 0;
+        camX = 0;
+        clearScope();
+      }
+
+      function applyImpulse(forceN, durationS = 0.14) {
+        if (state.fallen) return;
+        disturbance.impulseForce = forceN;
+        disturbance.impulseTimer = durationS;
+      }
+
+      // Sync slider <-> number input
+      function bindGainControl(sliderId, numId, key) {
+        const sl = document.getElementById(sliderId);
+        const num = document.getElementById(numId);
+        const update = (val) => {
+          const parsed = Math.max(parseFloat(sl.min), Math.min(parseFloat(sl.max), parseFloat(val) || 0));
+          ctrl[key] = parsed;
+          sl.value = parsed;
+          num.value = parsed;
+          // Clear active preset highlight on manual tweak
+          document.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
+        };
+        sl.addEventListener('input', () => update(sl.value));
+        num.addEventListener('change', () => update(num.value));
+      }
+
+      bindGainControl('slKp', 'numKp', 'Kp');
+      bindGainControl('slKi', 'numKi', 'Ki');
+      bindGainControl('slKd', 'numKd', 'Kd');
+
+      const chkPosHold = document.getElementById('chkPosHold');
+      chkPosHold.addEventListener('change', () => {
+        ctrl.posHold = chkPosHold.checked;
+      });
+
+      // Presets
+      document.getElementById('presetGrid').addEventListener('click', (e) => {
+        const btn = e.target.closest('.preset-btn');
+        if (!btn) return;
+        const p = PRESETS[btn.dataset.preset];
+        if (!p) return;
+
+        ctrl.Kp = p.Kp;
+        ctrl.Ki = p.Ki;
+        ctrl.Kd = p.Kd;
+        ctrl.posHold = p.posHold;
+        ctrl.integral = 0;
+
+        document.getElementById('slKp').value = p.Kp;
+        document.getElementById('numKp').value = p.Kp;
+        document.getElementById('slKi').value = p.Ki;
+        document.getElementById('numKi').value = p.Ki;
+        document.getElementById('slKd').value = p.Kd;
+        document.getElementById('numKd').value = p.Kd;
+        chkPosHold.checked = p.posHold;
+
+        document.querySelectorAll('.preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        if (state.fallen) resetRobot(4);
+      });
+
+      // Disturbance & Reset buttons
+      document.getElementById('btnNudgeLeft').addEventListener('click', () => applyImpulse(-14, 0.12));
+      document.getElementById('btnNudgeRight').addEventListener('click', () => applyImpulse(14, 0.12));
+      document.getElementById('btnHeavyPush').addEventListener('click', () => applyImpulse(state.theta >= 0 ? 34 : -34, 0.16));
+      document.getElementById('btnTilt15').addEventListener('click', () => resetRobot(15));
+      document.getElementById('btnReset').addEventListener('click', () => resetRobot(0));
+
+      // Playback speed controls
+      const btnSpeed1x = document.getElementById('btnSpeed1x');
+      const btnSpeedHalf = document.getElementById('btnSpeedHalf');
+      const btnPause = document.getElementById('btnPause');
+      const btnStep = document.getElementById('btnStep');
+
+      btnSpeed1x.addEventListener('click', () => {
+        simSpeed = 1.0;
+        isPaused = false;
+        btnSpeed1x.classList.add('btn-active');
+        btnSpeedHalf.classList.remove('btn-active');
+        btnPause.textContent = 'Pause';
+      });
+
+      btnSpeedHalf.addEventListener('click', () => {
+        simSpeed = 0.5;
+        isPaused = false;
+        btnSpeedHalf.classList.add('btn-active');
+        btnSpeed1x.classList.remove('btn-active');
+        btnPause.textContent = 'Pause';
+      });
+
+      btnPause.addEventListener('click', () => {
+        isPaused = !isPaused;
+        btnPause.textContent = isPaused ? 'Resume' : 'Pause';
+        btnPause.classList.toggle('btn-active', isPaused);
+      });
+
+      btnStep.addEventListener('click', () => {
+        isPaused = true;
+        btnPause.textContent = 'Resume';
+        btnPause.classList.add('btn-active');
+        // Advance 20ms (10 RK4 substeps)
+        for (let i = 0; i < 10; i++) stepPhysics(PHYSICS_DT);
+        pushScopeSample();
+        updateTelemetryUI();
+      });
+
+      // Physics Parameter Sliders
+      document.getElementById('slMass').addEventListener('input', (e) => {
+        params.M_b = parseFloat(e.target.value);
+        document.getElementById('valMass').textContent = `${params.M_b.toFixed(2)} kg`;
+      });
+      document.getElementById('slLength').addEventListener('input', (e) => {
+        params.L = parseFloat(e.target.value);
+        document.getElementById('valLength').textContent = `${params.L.toFixed(2)} m`;
+      });
+      document.getElementById('slFmax').addEventListener('input', (e) => {
+        params.F_max = parseFloat(e.target.value);
+        document.getElementById('valFmax').textContent = `${params.F_max.toFixed(0)} N`;
+      });
+
+      // Pointer Dragging on Simulation Canvas
+      function updatePointerWorld(clientX, clientY) {
+        const rect = simCanvas.getBoundingClientRect();
+        const sx = clientX - rect.left;
+        const sy = clientY - rect.top;
+        const world = screenToWorld(sx, sy, rect.width, rect.height);
+        disturbance.pointerWorldX = world.x;
+        disturbance.pointerWorldY = world.y;
+      }
+
+      simCanvas.addEventListener('pointerdown', (e) => {
+        simCanvas.setPointerCapture(e.pointerId);
+        updatePointerWorld(e.clientX, e.clientY);
+        disturbance.dragging = true;
+      });
+
+      simCanvas.addEventListener('pointermove', (e) => {
+        if (!disturbance.dragging) return;
+        updatePointerWorld(e.clientX, e.clientY);
+      });
+
+      const endDrag = () => {
+        disturbance.dragging = false;
+      };
+      simCanvas.addEventListener('pointerup', endDrag);
+      simCanvas.addEventListener('pointercancel', endDrag);
+
+      /* =======================================================================
+         9. MAIN ANIMATION LOOP
+         ======================================================================= */
+      let lastTime = performance.now();
+      let accumulator = 0;
+
+      function animate(now) {
+        const frameDt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        if (!isPaused) {
+          accumulator += frameDt * simSpeed;
+          while (accumulator >= PHYSICS_DT) {
+            stepPhysics(PHYSICS_DT);
+            accumulator -= PHYSICS_DT;
+          }
+          pushScopeSample();
+        }
+
+        renderSimulation();
+        renderScope();
+        updateTelemetryUI();
+
+        requestAnimationFrame(animate);
+      }
+
+      window.onload = () => {
+        resizeCanvases();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
