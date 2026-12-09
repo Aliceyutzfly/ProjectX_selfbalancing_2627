@@ -66,8 +66,7 @@ void MPU6050_Base::initialize() {
  * @return True if connection is valid, false otherwise
  */
 bool MPU6050_Base::testConnection() {
-    uint8_t id = getDeviceID();
-    return id == 0x34 || id == 0x0C || id == 0x38 || id == 0x39;
+    return getDeviceID() == 0x34;
 }
 
 // AUX_VDDIO register (InvenSense demo code calls this RA_*G_OFFS_TC)
@@ -2823,10 +2822,7 @@ void MPU6050_Base::setFIFOByte(uint8_t data) {
  * @see MPU6050_WHO_AM_I_LENGTH
  */
 uint8_t MPU6050_Base::getDeviceID() {
-    buffer[0] = 0;
-    if (I2Cdev::readBits(devAddr, MPU6050_RA_WHO_AM_I, MPU6050_WHO_AM_I_BIT, MPU6050_WHO_AM_I_LENGTH, buffer, I2Cdev::readTimeout, wireObj) <= 0) {
-        return 0;
-    }
+    I2Cdev::readBits(devAddr, MPU6050_RA_WHO_AM_I, MPU6050_WHO_AM_I_BIT, MPU6050_WHO_AM_I_LENGTH, buffer, I2Cdev::readTimeout, wireObj);
     return buffer[0];
 }
 /** Set Device ID.

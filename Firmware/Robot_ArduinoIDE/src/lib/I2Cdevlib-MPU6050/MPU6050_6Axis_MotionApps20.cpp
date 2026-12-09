@@ -303,8 +303,8 @@ uint8_t MPU6050_6Axis_MotionApps20::dmpInitialize() {
 	setSlaveAddress(0, 0x7F);
 	DEBUG_PRINTLN(F("Disabling I2C Master mode..."));
 	setI2CMasterModeEnabled(false);
-	DEBUG_PRINTLN(F("Setting slave 0 address to self..."));
-	setSlaveAddress(0, devAddr);
+	DEBUG_PRINTLN(F("Setting slave 0 address to 0x68 (self)..."));
+	setSlaveAddress(0, 0x68);
 	DEBUG_PRINTLN(F("Resetting I2C Master control..."));
 	resetI2CMaster();
 	delay(20);

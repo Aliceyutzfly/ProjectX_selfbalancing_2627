@@ -2,9 +2,8 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include "src/lib/PID/PID_v1.h"
-//#include "src/lib/I2Cdevlib-Core/I2Cdev.h" // Not using this
-//#include "src/lib/I2Cdevlib-MPU6050/MPU6050_6Axis_MotionApps20.h" // Not using this
-#include "src/lib/DFRobot_BMI160/DFRobot_BMI160.h"
+#include "src/lib/I2Cdevlib-Core/I2Cdev.h"
+#include "src/lib/I2Cdevlib-MPU6050/MPU6050_6Axis_MotionApps20.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
@@ -12,12 +11,7 @@
 #include "robot_config.h"
 #include "balance.h"
 
-// BMI160(BALANCE_IMU_ADDRESS);
-DFRobot_BMI160 bmi160;
-constexpr float COMP_ALPHA = 0.98f;
-constexpr float GYRO_LSB_PER_DPS = 16.384f;
-// Sign of Gyro X relative to atan2f(ay, sqrt(ax^2 + az^2)). Flip to -1.0f if gyro opposes accel.
-constexpr float PITCH_GYRO_SIGN = 1.0f;
+MPU6050 mpu(BALANCE_IMU_ADDRESS);
 double deadZone = DEFAULT_DEAD_ZONE_DEG;
 double uprightAngle = DEFAULT_BALANCE_UPRIGHT_DEG;
 double input = uprightAngle, output = 0, target = uprightAngle;
@@ -25,12 +19,9 @@ PID pid(&input, &output, &target, BALANCE_KP, BALANCE_KI, BALANCE_KD, DIRECT);
 SemaphoreHandle_t stateMutex = nullptr;
 void (*motorWriter)(int, int) = nullptr;
 bool initialized = false, armed = false, angleValid = false;
-// volatile bool imuInterrupt = false;
-// uint16_t packetSize = 0;
-// uint8_t fifoBuffer[64];
-bool filterInitialized = false;
-float filteredPitch = 0.0f;
-uint32_t lastFilterTime = 0;
+volatile bool imuInterrupt = false;
+uint16_t packetSize = 0;
+uint8_t fifoBuffer[64];
 uint32_t lastSample = 0;
 unsigned goodSamples = 0;
 int motorPWM = 0;
@@ -41,9 +32,9 @@ const char* message = "IMU not initialized";
 
 // Interrupt means new data is available, not that the body crossed a tilt limit.
 // Sensor reads and motor updates happen in the task, never inside this ISR.
-// void IRAM_ATTR dataReady() {
-//   imuInterrupt = true;
-// }
+void IRAM_ATTR dataReady() {
+  imuInterrupt = true;
+}
 
 // Caller holds the controller mutex (or runs before task startup).
 // Automatic mode reinitializes PID history when control resumes.
@@ -67,7 +58,6 @@ void disarmLocked(const char* reason) {
 
 void sensorFault(const char* reason) {
   angleValid = false;
-  filterInitialized = false;
   goodSamples = 0;
   if (armed)
     disarmLocked(reason);
@@ -75,9 +65,8 @@ void sensorFault(const char* reason) {
     message = reason;
 }
 
-// Poll BMI160 accel/gyro and fuse pitch with a complementary filter.
+// Return immediately if no COMPLETE packet is ready; never wait in a FIFO loop.
 bool readAngle() {
-  /*
   uint8_t countBytes[2];
   if (I2Cdev::readBytes(BALANCE_IMU_ADDRESS, MPU6050_RA_FIFO_COUNTH, 2, countBytes,
                         BALANCE_I2C_TIMEOUT_MS) != 2) {
@@ -119,48 +108,11 @@ bool readAngle() {
   mpu.dmpGetGravity(&gravity, &q);
   mpu.dmpGetYawPitchRoll(ypr, &q, &gravity);
   const double measured = ypr[1] * 180.0 / PI + 180.0;
-  */
-  int16_t accelGyro[6] = {0};
-  if (bmi160.getAccelGyroData(accelGyro) != BMI160_OK) {
-    sensorFault("IMU read failed - motors off");
-    return false;
-  }
-  const int16_t gx = accelGyro[0];
-  const int16_t gy = accelGyro[1];
-  const int16_t gz = accelGyro[2];
-  const int16_t ax = accelGyro[3];
-  const int16_t ay = accelGyro[4];
-  const int16_t az = accelGyro[5];
-  if ((ax == 0 && ay == 0 && az == 0) ||
-      (gx == -1 && gy == -1 && gz == -1 && ax == -1 && ay == -1 && az == -1)) {
-    sensorFault("Invalid IMU data - motors off");
-    return false;
-  }
-  const float fax = static_cast<float>(ax);
-  const float fay = static_cast<float>(ay);
-  const float faz = static_cast<float>(az);
-  // Sensor is mounted 90 deg rotated: robot pitch uses Accel Y (accelGyro[4]) with Accel Z reference,
-  // and Gyro X (accelGyro[0]). For right-handed +X rotation, ay = +g*sin(phi), matching +gx.
-  const float accelPitch =
-      atan2f(fay, sqrtf(fax * fax + faz * faz)) * (180.0f / static_cast<float>(PI));
-  const uint32_t now = millis();
-  if (!filterInitialized) {
-    filteredPitch = accelPitch;
-    filterInitialized = true;
-  } else {
-    float dt = static_cast<float>(now - lastFilterTime) / 1000.0f;
-    if (dt <= 0.0f || dt > 0.1f)
-      dt = static_cast<float>(BALANCE_PERIOD_MS) / 1000.0f;
-    const float gyroRateDps = PITCH_GYRO_SIGN * static_cast<float>(gx) / GYRO_LSB_PER_DPS;
-    filteredPitch =
-        COMP_ALPHA * (filteredPitch + gyroRateDps * dt) + (1.0f - COMP_ALPHA) * accelPitch;
-  }
-  lastFilterTime = now;
-  const double measured = -static_cast<double>(filteredPitch) + 180.0;
   if (!isfinite(measured)) {
     sensorFault("Invalid angle - motors off");
     return false;
   }
+  const uint32_t now = millis();
   if (now - lastSample > BALANCE_FRESH_SAMPLE_MS)
     goodSamples = 0;
   input = measured;
@@ -222,11 +174,11 @@ void balanceTask(void*) {
     if (armed && now - lastRun > BALANCE_MAX_LOOP_GAP_MS)
       disarmLocked("Control loop delayed - motors off");
     lastRun = now;
-    // const bool signaled = imuInterrupt;
-    // imuInterrupt = false;
-    // Poll on BALANCE_PERIOD_MS (INT pin is not connected). No busy waiting.
+    const bool signaled = imuInterrupt;
+    imuInterrupt = false;
+    // Poll as a fallback if an interrupt edge was missed. No busy waiting.
     bool fresh = false;
-    if (now - lastPoll >= BALANCE_PERIOD_MS) {
+    if (signaled || now - lastPoll >= BALANCE_PERIOD_MS) {
       lastPoll = now;
       fresh = readAngle();
     }
@@ -252,21 +204,8 @@ bool balanceBegin(void (*writeMotors)(int, int)) {
     return false;
   }
   Wire.begin(MPU_SDA, MPU_SCL);
-  Wire.setClock(100000);
+  Wire.setClock(BALANCE_I2C_HZ);
   Wire.setTimeOut(BALANCE_I2C_TIMEOUT_MS);
-  delay(50);
-  Wire.begin(MPU_SDA, MPU_SCL);
-  Wire.setClock(100000);
-  delay(50);
-
-  if (bmi160.I2cInit(BALANCE_IMU_ADDRESS) != BMI160_OK) {
-    message = "BMI160 not found - check wiring";
-    return false;
-  }
-  filterInitialized = false;
-  filteredPitch = 0.0f;
-  lastFilterTime = 0;
-  /*
   I2Cdev::readTimeout = BALANCE_I2C_TIMEOUT_MS;
   mpu.initialize();
   if (!mpu.testConnection()) {
@@ -286,22 +225,21 @@ bool balanceBegin(void (*writeMotors)(int, int)) {
     message = "Unsupported IMU packet size";
     return false;
   }
-  */
   pid.SetSampleTime(BALANCE_PERIOD_MS);
   pid.SetOutputLimits(-ATTITUDE_MAX_PWM, ATTITUDE_MAX_PWM);
   pid.SetMode(MANUAL);
-  // pinMode(MPU_INT, INPUT);
-  // attachInterrupt(digitalPinToInterrupt(MPU_INT), dataReady, RISING);
-  // mpu.resetFIFO();
-  // mpu.setDMPEnabled(true);
+  pinMode(MPU_INT, INPUT);
+  attachInterrupt(digitalPinToInterrupt(MPU_INT), dataReady, RISING);
+  mpu.resetFIFO();
+  mpu.setDMPEnabled(true);
   initialized = true;
   lastSample = millis(); // Give the first packet a full freshness interval.
   message = "Ready - drive plus attitude correction";
   if (xTaskCreate(balanceTask, "balance", BALANCE_TASK_STACK_BYTES, nullptr, BALANCE_TASK_PRIORITY,
                   nullptr) != pdPASS) {
     initialized = false;
-    // detachInterrupt(digitalPinToInterrupt(MPU_INT));
-    // mpu.setDMPEnabled(false);
+    detachInterrupt(digitalPinToInterrupt(MPU_INT));
+    mpu.setDMPEnabled(false);
     message = "Could not start balance task";
     return false;
   }

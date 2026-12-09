@@ -742,7 +742,6 @@ void setup() {
   pinMode(PIN_ECHO, INPUT);
 
   Serial.begin(SERIAL_BAUD_RATE);
-  Serial.printf("[BOOT] Reset reason: %d\n", (int)esp_reset_reason());
   // Give USB Serial a short chance to attach, but still boot without a PC.
   const uint32_t serialStarted = millis();
   while (!Serial && millis() - serialStarted < SERIAL_CONNECT_TIMEOUT_MS)
@@ -761,13 +760,11 @@ void setup() {
   // Sensor task keeps angle telemetry live even during ordinary driving.
   // Initialization alone never writes nonzero motor output.
   balanceBegin(moveMotor);
-  Serial.println("[BOOT] balanceBegin done, starting Wi-Fi...");
   Serial.printf("Balance: %s\n", balanceStatus().message);
 
   // Fixed local address: phone connects directly to the robot, without a router.
   const IPAddress address(AP_ADDRESS), subnet(AP_SUBNET);
   WiFi.mode(WIFI_AP);
-  WiFi.setTxPower(WIFI_POWER_19_5dBm); // Reduce wifi transmit power
   if (!WiFi.softAPConfig(address, address, subnet) ||
       !WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL, AP_HIDDEN, AP_MAX_CLIENTS)) {
     Serial.println("AP startup failed; motors remain stopped. Reset to retry.");
