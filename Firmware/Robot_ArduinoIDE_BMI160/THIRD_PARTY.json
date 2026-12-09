@@ -1,0 +1,39 @@
+{
+  "libraries": {
+    "WebSockets": "2.7.3",
+    "PID": "1.2.1",
+    "I2Cdevlib-Core": "1.0.1",
+    "I2Cdevlib-MPU6050": "1.0.0",
+    "DFRobot_BMI160": "Bundled from repository commit a7406f7"
+  },
+  "core_libraries": [
+    "WiFi",
+    "WiFiClientSecure",
+    "WebServer",
+    "Preferences",
+    "Wire"
+  ],
+  "changes": "Bundled-library relative includes and BMI160 I2C error propagation. Application remains in Robot_ArduinoIDE_BMI160.ino and Balance.ino; robot_types.h avoids PID MANUAL macro conflicts. robot_config.h owns configuration and web_page.h renders matching browser settings. Arduino generates internal function prototypes.",
+  "include_adjustments": [
+    {
+      "file": "Balance.ino",
+      "include": "PID_v1.h",
+      "relative": "src/lib/PID/PID_v1.h"
+    },
+    {
+      "file": "Balance.ino",
+      "include": "DFRobot_BMI160.h",
+      "relative": "src/lib/DFRobot_BMI160/DFRobot_BMI160.h"
+    },
+    {
+      "file": "Robot_ArduinoIDE_BMI160.ino",
+      "include": "WebSocketsServer.h",
+      "relative": "src/lib/WebSockets/WebSocketsServer.h"
+    },
+    {
+      "file": "src\\lib\\I2Cdevlib-MPU6050\\MPU6050.h",
+      "include": "I2Cdev.h",
+      "relative": "../I2Cdevlib-Core/I2Cdev.h"
+    }
+  ]
+}
